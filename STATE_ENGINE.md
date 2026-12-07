@@ -9,7 +9,7 @@
 | `triggers` | `Array<Trigger>` | in the order the person added them |
 | `groupEnds` | `IntArray` | exclusive end of each `or` group; `A and B or C` → `[2, 3]` |
 | `answers` | `BooleanArray` | each trigger's previous answer; read by `AreaTrigger` for exit hysteresis |
-| `signals` | `Int` | `1 shl Signal.ordinal` for every trigger's signal |
+| `signals` | `Int` | `1 shl Signal.ordinal` for each signal the rule's triggers read |
 | `decision` | `Int` | `NONE` (not decided since the rule appeared or changed), `OFF`, `ON` |
 | `decidedAt` | `Long` | sequence number of the first decision; orders switch-offs of removed rules |
 | `waitMet`, `timer` | `Boolean`, `AutoCloseable?` | the edge being waited out for `stabilityMillis` |
@@ -43,8 +43,8 @@ from the decision.
 ## Why skipping unaffected rules is exact
 
 Invariant after every evaluation and every timer: for each rule, the held answer equals either
-its decision or the answer its pending wait is for. Triggers are pure functions of their own
-signal's slice and their previous answer, and idempotent in that answer (for `AreaTrigger`: met
+its decision or the answer its pending wait is for. Triggers are pure functions of their input
+slices and their previous answer, and idempotent in that answer (for `AreaTrigger`: met
 with `wasMet = false` implies met with the wider exit boundary; unmet with the wider boundary
 implies unmet with the radius). So re-evaluating a rule whose slices did not change gives the same
 answers and the same `met`, and steps 1 or 3 above make it a no-op. The only operation that

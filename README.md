@@ -58,7 +58,7 @@ when the triggers stop being met.
 | **Location** | inside a circle around a place | the fused provider, balanced power, about every 5 minutes |
 | **Movement: on the move** | the phone is moving | the significant motion sensor, one-shot and low power |
 | **Movement: left still** | the phone has not moved for 10 minutes, counted from when the rule starts | the same sensor |
-| **Movement: flying** | on board an aircraft in flight | the barometer (cabin pressure), batched in the sensor hub, and high-accuracy fixes every 3 minutes: speed and altitude |
+| **Movement: flying** | on board an aircraft in flight | cabin pressure and satellite ground speed and altitude, without mobile data |
 | **Airplane mode** | airplane mode is on, or off | the `airplane_mode_on` setting |
 | **Power** | connected to power (cable, wireless charger or dock), or running on battery | power connected/disconnected broadcasts only; the battery level broadcast is never registered for |
 | **Headphones** | wired or USB headphones are plugged in, or none are (connection, not playback; Bluetooth headphones use the Bluetooth trigger) | the audio service's device callback |
@@ -105,12 +105,12 @@ motion follows `MaterialTheme.motionScheme`.
   any screen. In dark mode it is repainted in the soft greys of Google Maps' dark theme; water takes
   the wallpaper color. Search for a place by name, pan the map under the pin, set the detection
   range, or jump to where you are.
-- **Movement: flying** starts when the cabin climbs: the barometer falls by 100 hPa (about 850 m)
-  within 12 minutes, which no road allows. It needs no satellite fix, so it works with airplane
-  mode on and the phone in a pocket. Two fixes in a row at 100 m/s, or at 50 m/s above 1,500 m,
-  also start it. It ends once the cabin has descended and the pressure has held steady for 10
-  minutes, on a fix below 25 m/s while the cabin no longer shows cruise, or after 20 minutes with
-  no sign of flight. The barometer is read at 1 Hz into its own FIFO and never wakes the phone.
+- **Movement: flying** can start after a cabin pressure drop of 100 hPa (about 850 m near sea level)
+  within 12 minutes. With Android location enabled, two fresh satellite fixes at 100 m/s, or at
+  50 m/s above 1,500 m, can also start it. Either path works without mobile data. Flying ends
+  once the cabin has descended and settled, when a slow satellite fix indicates landing and
+  cabin pressure no longer indicates cruise, or when evidence expires. **While on the move**
+  pauses during a detected flight, including for saved Moving rules such as Driving.
 
 </details>
 
@@ -323,8 +323,10 @@ explains the contracts, the fixtures and the security boundary of the editor.
 - **Left still** and **flying** both start out unknown, so a rule reading them is not met until
   the signal has decided: ten quiet minutes for still, the first barometer reading or position fix
   for flying.
-- Flying is judged from cabin pressure; a cable car rising 1,000 m in under 12 minutes reads as a
-  takeoff. Phones without a barometer fall back to speed alone, which needs satellite fixes.
+- A cable car rising 1,000 m in under 12 minutes can read as a takeoff. Phones without a usable
+  barometer need satellite fixes, which may be unavailable inside the cabin. A non-wakeup
+  barometer can deliver its samples later if the phone is suspended. Detection can take several
+  minutes after takeoff.
 
 ## Requirements
 

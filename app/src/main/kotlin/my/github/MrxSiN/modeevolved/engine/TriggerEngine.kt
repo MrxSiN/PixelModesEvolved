@@ -70,7 +70,7 @@ class TriggerEngine(
             rule.joins.forEachIndexed { index, join -> if (join == ModeRule.Join.OR) ends[group++] = index + 1 }
             if (triggers.isNotEmpty()) ends[group] = triggers.size
         }
-        val signals: Int = triggers.fold(0) { mask, trigger -> mask or bit(trigger.signal) }
+        val signals: Int = rule.signals.fold(0) { mask, signal -> mask or bit(signal) }
 
         /** [NONE], [OFF] or [ON]: the last decision, or none since the rule appeared or changed. */
         var decision = NONE

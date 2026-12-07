@@ -35,5 +35,5 @@ typealias StateUpdate = (DeviceState) -> DeviceState
 /** The independent inputs a trigger can read. Each one is served by one signal source. */
 enum class Signal { WIFI, BLUETOOTH, LOCATION, MOVEMENT, FLIGHT, AIRPLANE, POWER, HEADPHONES }
 
-/** How the device moves. [FLYING] is judged from position fixes, the others from the motion sensor. */
+/** How the device moves, based on significant motion, cabin pressure and satellite fixes. */
 enum class Movement { MOVING, STILL, FLYING }

@@ -44,6 +44,16 @@ class FlightDetectorTest {
     }
 
     @Test
+    fun `a cached or out of order fix cannot count as a second satellite fix`() {
+        val detector = FlightDetector()
+        val fix = Fix(230f, 11_000.0, minute)
+        assertFalse(detector.onFix(fix))
+        assertFalse(detector.onFix(fix))
+        assertFalse(detector.onFix(fix.copy(atMillis = 0)))
+        assertTrue(detector.onFix(fix.copy(atMillis = 2 * minute)))
+    }
+
+    @Test
     fun `climb needs both speed and altitude`() {
         val low = FlightDetector()
         low.onFix(Fix(70f, 900.0, 0))
@@ -68,8 +78,18 @@ class FlightDetectorTest {
         val detector = FlightDetector()
         detector.onFix(Fix(230f, 11_000.0, 0))
         detector.onFix(Fix(230f, 11_000.0, minute))
-        assertTrue(detector.onFix(Fix(null, null, 20 * minute)))
-        assertFalse(detector.onFix(Fix(null, null, 21 * minute)))
+        assertTrue(detector.onTick(20 * minute))
+        assertFalse(detector.onTick(21 * minute))
+    }
+
+    @Test
+    fun `barometer accepts the first baseline and requires separate readings`() {
+        val detector = FlightDetector()
+        assertFalse(detector.onPressure(1_012f, 0))
+        assertFalse(detector.onPressure(950f, 4 * minute))
+        assertFalse(detector.onPressure(905f, 8 * minute))
+        assertFalse(detector.onPressure(904f, 8 * minute + 1_000))
+        assertTrue(detector.onPressure(900f, 8 * minute + 30_000))
     }
 
     @Test
@@ -101,6 +121,16 @@ class FlightDetectorTest {
         detector.pressure(1_012f, 1_012f, minutes = 12, startMinute = 0)
         detector.pressure(1_012f, 790f, minutes = 15, startMinute = 12)
         assertTrue(detector.onFix(Fix(0f, null, 27 * minute)))
+    }
+
+    @Test
+    fun `flat pressure cannot keep a satellite confirmed flight going after landing`() {
+        val detector = FlightDetector()
+        detector.onPressure(980f, 0)
+        detector.onFix(Fix(120f, 1_000.0, minute))
+        assertTrue(detector.onFix(Fix(120f, 1_200.0, 2 * minute)))
+        assertTrue(detector.onPressure(979f, 3 * minute))
+        assertFalse(detector.onFix(Fix(8f, 500.0, 4 * minute)))
     }
 
     @Test

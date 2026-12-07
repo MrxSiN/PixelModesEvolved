@@ -32,7 +32,7 @@ data class ModeRule(
 
     enum class Join { AND, OR }
 
-    val signals: Set<Signal> get() = triggers.mapTo(mutableSetOf()) { it.signal }
+    val signals: Set<Signal> get() = triggers.flatMapTo(mutableSetOf()) { it.signals }
 
     /** The triggers split at every `or`: the rule is met when every trigger of any one group is. */
     val groups: List<List<Trigger>>

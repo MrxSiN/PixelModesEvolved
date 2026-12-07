@@ -29,8 +29,9 @@ class ModeAutomationTest {
 
     private val wifi = FakeSource(Signal.WIFI)
     private val movement = FakeSource(Signal.MOVEMENT)
+    private val flight = FakeSource(Signal.FLIGHT)
     private val rules = FakeRules()
-    private val hub = SignalHub(listOf(wifi, movement), engine::onStateChanged, SilentLogger)
+    private val hub = SignalHub(listOf(wifi, movement, flight), engine::onStateChanged, SilentLogger)
     private val automation = ModeAutomation(rules, engine, hub, DIRECT)
 
     private val home = ModeRule("home", listOf(WifiTrigger("Home")))
@@ -42,6 +43,25 @@ class ModeAutomationTest {
         automation.start()
         assertEquals(1, wifi.starts)
         assertEquals(0, movement.starts)
+        assertEquals(0, flight.starts)
+    }
+
+    @Test
+    fun `a moving only rule switches off in flight and resumes on landing`() {
+        val driving = ModeRule("driving", listOf(MovementTrigger(Movement.MOVING)))
+        rules.set(driving)
+        automation.start()
+        assertTrue(flight.isRunning)
+
+        movement.publish { it.copy(movement = Movement.MOVING) }
+        flight.publish { it.copy(flying = true) }
+        movement.publish { it.copy(movement = Movement.STILL) }
+        movement.publish { it.copy(movement = Movement.MOVING) }
+        flight.publish { it.copy(flying = false) }
+        assertEquals(listOf(Switch("driving", true), Switch("driving", false), Switch("driving", true)), switches)
+
+        rules.set(desk)
+        assertEquals(1, flight.stops)
     }
 
     @Test
@@ -52,6 +72,7 @@ class ModeAutomationTest {
         rules.set(desk)
         assertEquals(1, wifi.stops)
         assertEquals(1, movement.starts)
+        assertEquals(0, flight.starts)
     }
 
     @Test

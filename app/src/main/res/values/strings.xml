@@ -148,13 +148,13 @@
 
     <string name="trigger_movement">Movement</string>
     <string name="trigger_movement_hint">When the phone is on the move, left still or flying</string>
-    <string name="movement_intro">On the move and left still use the low-power motion sensor, so they cost almost no battery. Flying reads the barometer and checks position every few minutes.</string>
+    <string name="movement_intro">Movement uses the motion sensor. Flight detection uses cabin pressure and satellite fixes and works without mobile data.</string>
     <string name="movement_moving">While on the move</string>
-    <string name="movement_moving_detail">Walking, running, cycling or in a vehicle. Turns on as soon as motion is detected.</string>
+    <string name="movement_moving_detail">Walking, running, cycling or in a vehicle. Pauses once a flight is detected.</string>
     <string name="movement_still">While left still</string>
     <string name="movement_still_detail">The phone has not moved for 10 minutes, such as resting on a desk or nightstand.</string>
     <string name="movement_flying">While flying</string>
-    <string name="movement_flying_detail">On board an aircraft in flight, judged from cabin pressure, speed and altitude. Works with airplane mode on and the phone in a pocket. Driving does not count. Ends after landing.</string>
+    <string name="movement_flying_detail">On board an aircraft in flight. Uses cabin pressure or satellite speed and altitude. Airplane mode can stay on.</string>
 
     <string name="trigger_airplane">Airplane mode</string>
     <string name="trigger_airplane_hint">When airplane mode is on or off</string>
