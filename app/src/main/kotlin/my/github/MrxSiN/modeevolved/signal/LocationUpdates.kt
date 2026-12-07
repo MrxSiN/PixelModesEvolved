@@ -34,6 +34,7 @@ class LocationUpdates(
     private val minIntervalMillis: Long,
     private val maxAgeMillis: Long,
     private val logger: Logger,
+    private val requestedProvider: String? = null,
 ) {
 
     /** A position fix and how old it was when it arrived. */
@@ -45,23 +46,29 @@ class LocationUpdates(
 
     /** Asks for fresh fixes, then offers the last known one when it is recent enough to trust. */
     fun start(onFix: (Reading) -> Unit) {
-        val provider = if (locations.hasProvider(LocationManager.FUSED_PROVIDER)) {
-            LocationManager.FUSED_PROVIDER
-        } else {
-            LocationManager.NETWORK_PROVIDER
+        val provider = requestedProvider ?: when {
+            locations.hasProvider(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+            else -> LocationManager.NETWORK_PROVIDER
         }
+        if (!locations.hasProvider(provider)) return
         val request = LocationRequest.Builder(intervalMillis)
             .setQuality(quality)
             .setMinUpdateIntervalMillis(minIntervalMillis)
             .build()
-        val listener = LocationListener { deliver(it, onFix) }.also { listener = it }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (this === this@LocationUpdates.listener) deliver(location, onFix)
+            }
+        }
         locations.requestLocationUpdates(provider, request, handler::post, listener)
-        locations.getLastKnownLocation(provider)?.let { deliver(it, onFix) }
+        this.listener = listener
+        locations.getLastKnownLocation(provider)?.let(listener::onLocationChanged)
     }
 
     fun stop() {
-        listener?.let(locations::removeUpdates)
+        val registered = listener
         listener = null
+        registered?.let(locations::removeUpdates)
     }
 
     /** The fused provider can repeat a cached fix, so age is weighed on every fix, not only the first. */

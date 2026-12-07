@@ -9,7 +9,7 @@ the device from suspend.
 | Wi-Fi | a rule reads `WIFI` | `NetworkCallback` (Wi-Fi transport, location info) | connectivity events; now forwarded only when an SSID changes | no rule reads it |
 | Bluetooth | `BLUETOOTH` | exported receiver: ACL connect/disconnect, adapter state | per broadcast; forwarded only when the set changes | same |
 | Location | `LOCATION` | fused (else network), `BALANCED_POWER_ACCURACY` | 5 min, min 60 s; last-known fix used only if ≤ 10 min old | same |
-| Flight | `FLIGHT` (a flying trigger) | fused, `HIGH_ACCURACY`; barometer, non-wakeup, batched in the sensor hub FIFO | fixes 3 min, min 30 s, > 2 min old dropped; pressure 1 Hz, delivered at most every 5 min or on the next wake, one reading per 30 s kept | same |
+| Flight | `FLIGHT` (a flying or moving trigger) | GNSS and batched barometer, preferring a wake-up sensor with a FIFO if available | fixes requested every 3 min, min 30 s, > 2 min old dropped; pressure at 1 Hz, batches requested every minute, one sample per 30 s used | same |
 | Movement | `MOVEMENT` | `TYPE_SIGNIFICANT_MOTION`, one-shot wake-up, re-armed per event | per motion; one 10 min still timer, replaced on each motion | same |
 | Airplane | `AIRPLANE` | `ContentObserver` on `airplane_mode_on` | per toggle | same |
 | Rules | always (feature on) | `ContentObserver` on `mode_evolved_rules`, coalesced | per save | hand-off |
@@ -70,3 +70,10 @@ rule reads movement); 0 alarms; 0 wakelocks. Same on both builds. Idle 15 min: 2
 - Registered only while a rule reads `FLIGHT`, released with the rest of the source; a hot reload
   was seen to unregister before registering again (`dumpsys sensorservice`).
 - Nothing changed for a phone with no flying trigger.
+
+## Offline flight detection
+
+- Moving rules also start the flight source so confirmed flight can suppress motion matches.
+  A flight source requests GNSS directly and shares it across all moving and flying rules.
+- A handler checks for expired evidence while flying, even when fixes stop arriving. It waits
+  while the processor is suspended. Non-wakeup pressure readings can also be delayed by suspend.

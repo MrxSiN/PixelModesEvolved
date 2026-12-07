@@ -8,8 +8,11 @@ package my.github.MrxSiN.modeevolved.trigger
  */
 interface Trigger {
 
-    /** The input this trigger reads, so only the sources rules need are started. */
+    /** This trigger's primary input. */
     val signal: Signal
+
+    /** All inputs this trigger reads, so only the sources rules need are started. */
+    val signals: Set<Signal> get() = setOf(signal)
 
     fun isMetBy(state: DeviceState): Boolean
 
@@ -69,11 +72,17 @@ data class AreaTrigger(val center: GeoPoint, val radiusMeters: Double) : Trigger
     }
 }
 
-/** Met while the device is [movement]. Flying reads its own signal, since the motion sensor cannot tell it apart. */
+/** The significant-motion sensor can fire during flight, so moving also checks the flight signal. */
 data class MovementTrigger(val movement: Movement) : Trigger {
     override val signal: Signal get() = if (movement == Movement.FLYING) Signal.FLIGHT else Signal.MOVEMENT
-    override fun isMetBy(state: DeviceState): Boolean =
-        if (movement == Movement.FLYING) state.flying == true else state.movement == movement
+    override val signals: Set<Signal> get() =
+        if (movement == Movement.MOVING) setOf(Signal.MOVEMENT, Signal.FLIGHT) else super.signals
+
+    override fun isMetBy(state: DeviceState): Boolean = when (movement) {
+        Movement.FLYING -> state.flying == true
+        Movement.MOVING -> state.movement == Movement.MOVING && state.flying != true
+        Movement.STILL -> state.movement == Movement.STILL
+    }
 }
 
 /**

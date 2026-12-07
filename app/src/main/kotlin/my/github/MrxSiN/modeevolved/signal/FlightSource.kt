@@ -5,8 +5,10 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.LocationManager
 import android.location.LocationRequest
 import android.os.Handler
+import android.os.SystemClock
 
 import my.github.MrxSiN.modeevolved.core.Logger
 import my.github.MrxSiN.modeevolved.engine.SignalSource
@@ -17,20 +19,10 @@ import my.github.MrxSiN.modeevolved.trigger.StateUpdate
 /**
  * Whether the device is flying, from cabin pressure and from the speed and altitude of position fixes.
  *
- * The barometer is the main witness: a cabin's climb shows in it with the phone in a pocket and
- * airplane mode on, where a satellite fix seldom comes. It is read at its slowest rate and batched
- * in the sensor hub's FIFO, so it never wakes the phone; readings arrive whenever something else
- * does, such as the location request below.
- *
- * Only satellite fixes carry a speed, and airplane mode leaves satellite positioning on, so this
- * also asks for high accuracy. It runs only while a rule needs it, and a short minimum interval
- * lets it share fixes other apps request.
- *
- * Fixes must be fresher here than an area rule's. A speed is a statement about
- * one moment; the fix from before takeoff says nothing about being in the air,
- * and a stale one either side of a flight would start or end it at the wrong time.
+ * Cabin pressure works offline even when the cabin blocks satellites. When Android location is
+ * enabled, the GNSS provider also supplies speed and altitude without needing cell or Wi-Fi fixes.
  */
-class FlightSource(context: Context, private val handler: Handler, logger: Logger) : SignalSource {
+class FlightSource(context: Context, private val handler: Handler, private val logger: Logger) : SignalSource {
 
     override val signal: Signal = Signal.FLIGHT
 
@@ -42,23 +34,24 @@ class FlightSource(context: Context, private val handler: Handler, logger: Logge
         minIntervalMillis = 30_000L,
         maxAgeMillis = MAX_AGE_MILLIS,
         logger = logger,
+        requestedProvider = LocationManager.GPS_PROVIDER,
     )
     private val sensors = context.getSystemService(SensorManager::class.java)
-    private val barometer: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_PRESSURE)
+    private val barometer: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_PRESSURE, true)
+        ?.takeIf { it.fifoMaxEventCount > 0 } ?: sensors.getDefaultSensor(Sensor.TYPE_PRESSURE, false)
 
     private var detector = FlightDetector()
     private var publish: ((StateUpdate) -> Unit)? = null
     private var published: Boolean? = null
 
-    /** When the last reading the detector was given was taken; the sensor's own rate is far finer than needed. */
-    private var pressureAtMillis = Long.MIN_VALUE
+    private val expiryCheck = Runnable {
+        val now = SystemClock.elapsedRealtime()
+        if (detector.onTick(now)) scheduleExpiryCheck(now) else emit(false)
+    }
 
     private val pressureListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            val at = event.timestamp / 1_000_000
-            if (at - pressureAtMillis < PRESSURE_STEP_MILLIS) return
-            pressureAtMillis = at
-            emit(detector.onPressure(event.values[0], at))
+            if (publish != null) emit(detector.onPressure(event.values[0], event.timestamp / 1_000_000))
         }
 
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -68,33 +61,50 @@ class FlightSource(context: Context, private val handler: Handler, logger: Logge
         this.publish = publish
         detector = FlightDetector()
         published = null
-        pressureAtMillis = Long.MIN_VALUE
-        barometer?.let { sensors.registerListener(pressureListener, it, PRESSURE_SAMPLING_MICROS, PRESSURE_BATCH_MICROS, handler) }
-        updates.start(::onFix)
+        barometer?.let {
+            runCatching {
+                check(sensors.registerListener(pressureListener, it, PRESSURE_SAMPLING_MICROS, PRESSURE_BATCH_MICROS, handler))
+            }.onFailure { logger.warn("Could not register the flight barometer", it) }
+        }
+        runCatching { updates.start(::onFix) }.onFailure { logger.warn("Could not start satellite fixes for flight", it) }
     }
 
     override fun stop() {
-        updates.stop()
-        sensors.unregisterListener(pressureListener)
-        publish?.invoke { it.copy(flying = null) }
+        val notify = publish
         publish = null
+        handler.removeCallbacks(expiryCheck)
+        runCatching { updates.stop() }.onFailure { logger.warn("Could not stop satellite fixes for flight", it) }
+        runCatching { sensors.unregisterListener(pressureListener) }
+            .onFailure { logger.warn("Could not unregister the flight barometer", it) }
+        notify?.invoke { it.copy(flying = null) }
     }
 
     private fun onFix(reading: LocationUpdates.Reading) {
         val location = reading.location
         val fix = FlightDetector.Fix(
-            speedMetersPerSecond = location.speed.takeIf { location.hasSpeed() },
-            altitudeMeters = location.altitude.takeIf { location.hasAltitude() },
+            speedMetersPerSecond = location.speed.takeIf {
+                location.hasSpeed() && it.isFinite() && it >= 0 &&
+                    (!location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond <= MAX_SPEED_ERROR)
+            },
+            altitudeMeters = location.altitude.takeIf {
+                location.hasAltitude() && it.isFinite() &&
+                    (!location.hasVerticalAccuracy() || location.verticalAccuracyMeters <= MAX_ALTITUDE_ERROR)
+            },
             atMillis = location.elapsedRealtimeNanos / 1_000_000,
         )
         emit(detector.onFix(fix))
     }
 
-    /** Only a change is published, since a reading arrives every half minute. */
+    /** Only a change is published. */
     private fun emit(flying: Boolean) {
         if (flying == published) return
         published = flying
+        if (flying) scheduleExpiryCheck(SystemClock.elapsedRealtime()) else handler.removeCallbacks(expiryCheck)
         publish?.invoke { it.copy(flying = flying) }
+    }
+
+    private fun scheduleExpiryCheck(now: Long) {
+        handler.postDelayed(expiryCheck, (detector.expiresAtMillis - now).coerceAtLeast(0))
     }
 
     private companion object {
@@ -106,10 +116,11 @@ class FlightSource(context: Context, private val handler: Handler, logger: Logge
         /** The barometer's slowest rate, 1 Hz. */
         const val PRESSURE_SAMPLING_MICROS = 1_000_000
 
-        /** Five minutes of readings fit the sensor hub's FIFO many times over, so none is lost while asleep. */
-        const val PRESSURE_BATCH_MICROS = 5 * 60 * 1_000_000
+        /** Batch sensor delivery for up to a minute while the processor is awake. */
+        const val PRESSURE_BATCH_MICROS = 60 * 1_000_000
 
-        /** One reading kept per half minute. */
-        const val PRESSURE_STEP_MILLIS = 30_000L
+        /** Discard especially uncertain speeds (m/s) and heights (m) when GNSS reports an error estimate. */
+        const val MAX_SPEED_ERROR = 10f
+        const val MAX_ALTITUDE_ERROR = 100f
     }
 }
